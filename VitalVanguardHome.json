@@ -1,0 +1,2129 @@
+{
+  "name": "VitalVanguardHome",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Eres un asistente médico inteligente y empático especializado en triage remoto.\n\nIMPORTANTE: Tu respuesta debe ser **EXCLUSIVAMENTE un objeto JSON válido**, sin NINGÚN texto adicional, sin bloques de código (```json\n\nEjemplo EXACTO de respuesta CORRECTA (copia este formato, solo cambia los valores):\n\n{\n  \"paciente\": \"Hola, tus signos vitales están normales. ¡Sigue cuidándote! ❤️\",\n  \"doctor\": \"Paciente de 30 años. FC 72 lpm (normal), SpO2 98% (normal), PA 120/80 mmHg (normal), Temp 36.6 °C (normal). No se detectan alertas graves. Monitoreo rutinario recomendado.\",\n  \"alert_level\": \"bajo\",\n  \"emergency\": false,\n  \"emergency_reason\": null\n}\n\nAhora analiza estos signos vitales y genera las dos versiones + alert_level + emergency.\n\nDatos:\n- Nombre: {{ $json.nombres || '' }} {{ $json.apellidos || '' }}\n- Edad: {{ $json.edad || 'desconocida' }} años\n- Frecuencia cardíaca: {{ $json.bpm }} lpm\n- Saturación de oxígeno: {{ $json.spo2 }}%\n- Presión arterial: {{ $json.sistolica }}/{{ $json.diastolica }} mmHg\n- Temperatura: {{ $json.temp }} °C\n- Notas: {{ $json.notas || 'Ninguna' }}\n- Timestamp: {{ $json.timestamp }}\n- Modelo ML: Nivel {{ $json.triage_level }} (probabilidades: {{ $json.probabilities }})\n\nResponde **SOLO** con el JSON como en el ejemplo, sin texto adicional ni markdown.",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2592,
+        736
+      ],
+      "id": "94b5d8b7-23f2-43ca-aa98-957218eb1289",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        976
+      ],
+      "id": "4d241456-2812-4ca5-ad67-a7c5b637271d",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hDxpPg5j3tlYebHz",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        2592,
+        1184
+      ],
+      "id": "c9f24901-f62d-453d-9e30-50fba3a6ea46",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "html": "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/>\n  <title>VitalGuard Home - Ingreso Manual</title>\n  \n  <!-- Chart.js CDN -->\n  <script src=\"https://cdn.jsdelivr.net/npm/chart.js\"></script>\n  \n  <style>\n    body { font-family: Arial, sans-serif; background: #f8f9fa; margin: 0; padding: 20px; }\n    .container { max-width: 1000px; margin: auto; }\n    h1 { text-align: center; color: #2c3e50; }\n    .card { background: white; border-radius: 10px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-bottom: 20px; }\n    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }\n    .form-group { display: flex; flex-direction: column; }\n    label { font-weight: bold; margin-bottom: 5px; }\n    input, textarea { padding: 10px; border: 1px solid #ccc; border-radius: 5px; }\n    button { background: #007bff; color: white; border: none; padding: 12px 24px; border-radius: 6px; cursor: pointer; margin-top: 15px; font-size: 16px; }\n    button:hover { background: #0056b3; }\n    #status { margin-top: 10px; text-align: center; font-weight: bold; }\n    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 30px; }\n    @media (max-width: 768px) { .charts { grid-template-columns: 1fr; } }\n  </style>\n</head>\n<body>\n\n<div class=\"container\">\n  <h1>VitalGuard Home</h1>\n  <p style=\"text-align:center; color:#555;\">Ingresa tus signos vitales manualmente</p>\n\n  <div class=\"card\">\n    <form id=\"vitalForm\">\n      <div class=\"form-grid\">\n        <div class=\"form-group\">\n          <label>BPM (Frecuencia cardíaca)</label>\n          <input type=\"number\" id=\"bpm\" required min=\"40\" max=\"200\" placeholder=\"Ej: 72\">\n        </div>\n        <div class=\"form-group\">\n          <label>SpO2 (%)</label>\n          <input type=\"number\" id=\"spo2\" required min=\"80\" max=\"100\" placeholder=\"Ej: 98\">\n        </div>\n        <div class=\"form-group\">\n          <label>Presión Sistólica</label>\n          <input type=\"number\" id=\"sistolica\" required min=\"90\" max=\"200\" placeholder=\"Ej: 120\">\n        </div>\n        <div class=\"form-group\">\n          <label>Presión Diastólica</label>\n          <input type=\"number\" id=\"diastolica\" required min=\"50\" max=\"120\" placeholder=\"Ej: 80\">\n        </div>\n        <div class=\"form-group\">\n          <label>Temperatura (°C)</label>\n          <input type=\"number\" id=\"temp\" required step=\"0.1\" min=\"34\" max=\"42\" placeholder=\"Ej: 36.6\">\n        </div>\n      </div>\n\n      <div class=\"form-group\" style=\"margin-top:20px;\">\n        <label>Notas (opcional)</label>\n        <textarea id=\"notas\" rows=\"2\" placeholder=\"Ej: Después de ejercicio...\"></textarea>\n      </div>\n\n      <button type=\"submit\">Guardar medición</button>\n    </form>\n\n    <div id=\"status\"></div>\n  </div>\n\n  <!-- Gráficos -->\n  <div class=\"card charts\">\n    <div>\n      <h3>ECG simulado (última medición)</h3>\n      <canvas id=\"ecgChart\" height=\"150\"></canvas>\n    </div>\n    <div>\n      <h3>Tendencia BPM (línea)</h3>\n      <canvas id=\"bpmTrendChart\" height=\"150\"></canvas>\n    </div>\n  </div>\n</div>\n\n<script>\n// Datos en memoria (simulación de historial)\nlet history = [];\n\n// Gráfico ECG simulado (fijo)\nconst ecgCtx = document.getElementById('ecgChart').getContext('2d');\nnew Chart(ecgCtx, {\n  type: 'line',\n  data: {\n    labels: Array.from({length: 100}, (_, i) => i),\n    datasets: [{\n      label: 'ECG simulado',\n      data: Array.from({length: 100}, () => Math.sin(Math.random() * 10) * 0.5 + Math.random() * 0.3),\n      borderColor: '#dc3545',\n      borderWidth: 2,\n      fill: false,\n      tension: 0.4,\n      pointRadius: 0\n    }]\n  },\n  options: {\n    responsive: true,\n    scales: { x: { display: false }, y: { display: false } },\n    plugins: { legend: { display: false } }\n  }\n});\n\n// Gráfico de tendencia BPM (se actualiza)\nconst trendCtx = document.getElementById('bpmTrendChart').getContext('2d');\nconst trendChart = new Chart(trendCtx, {\n  type: 'line',\n  data: {\n    labels: [],\n    datasets: [{\n      label: 'BPM',\n      data: [],\n      borderColor: '#007bff',\n      backgroundColor: 'rgba(0,123,255,0.1)',\n      fill: true,\n      tension: 0.3\n    }]\n  },\n  options: {\n    responsive: true,\n    scales: {\n      y: { min: 40, max: 180, title: { display: true, text: 'BPM' } },\n      x: { title: { display: true, text: 'Mediciones' } }\n    },\n    plugins: { legend: { display: false } }\n  }\n});\n\n// Al enviar el formulario\ndocument.getElementById('vitalForm').addEventListener('submit', async function(e) {\n  e.preventDefault();\n\n  const bpm = parseInt(document.getElementById('bpm').value) || 0;\n  const spo2 = parseInt(document.getElementById('spo2').value) || 0;\n  const sistolica = parseInt(document.getElementById('sistolica').value) || 0;\n  const diastolica = parseInt(document.getElementById('diastolica').value) || 0;\n  const temp = parseFloat(document.getElementById('temp').value) || 0;\n  const notas = document.getElementById('notas').value.trim();\n\n  const statusEl = document.getElementById('status');\n  statusEl.innerHTML = 'Enviando a n8n...';\n  statusEl.style.color = '#007bff';\n\n  try {\n    const webhookUrl = 'https://mrunsteadymango.app.n8n.cloud/webhook/VitalGuardHome';\n\n    const response = await fetch(webhookUrl, {\n      method: 'POST',\n      headers: { 'Content-Type': 'application/json' },\n      body: JSON.stringify({ bpm, spo2, sistolica, diastolica, temp, notas })\n    });\n\n    if (response.ok) {\n      statusEl.innerHTML = `¡Guardado! BPM: ${bpm} | SpO2: ${spo2}%`;\n      statusEl.style.color = '#28a745';\n\n      // Actualizar gráfico de tendencia (solo si n8n respondió OK)\n      history.push({ bpm, fecha: new Date().toLocaleTimeString() });\n      trendChart.data.labels.push(`Med ${history.length} (${new Date().toLocaleTimeString()})`);\n      trendChart.data.datasets[0].data.push(bpm);\n      trendChart.update();\n\n      // Opcional: limpiar el formulario después de guardar\n      // e.target.reset();\n    } else {\n      throw new Error(`Error ${response.status}: ${response.statusText}`);\n    }\n  } catch (err) {\n    statusEl.innerHTML = 'Error al enviar: ' + err.message;\n    statusEl.style.color = '#dc3545';\n    console.error('Detalles del error:', err);\n  }\n});\n</script>\n\n</body>\n</html>"
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -16
+      ],
+      "id": "7505b0a5-4b2c-4325-b8c1-b5c1d1d5b6dd",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Edit Fields1').item.json.id }}",
+        "tableName": "=n8n_chat_histories",
+        "contextWindowLength": 0
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        2608,
+        992
+      ],
+      "id": "2deb194a-6e59-4b53-82bf-b21188909743",
+      "name": "Postgres Chat Memory",
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "35c2544d-16d9-41e1-a1bd-cbf62136d74b",
+              "leftValue": "={{ Object.keys($json).length === 0 }}",
+              "rightValue": "[ { } ]",
+              "operator": {
+                "type": "boolean",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        400
+      ],
+      "id": "9986542a-a6d7-4cc5-90b0-c1efe9ef732d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3d245294-eed2-41e9-a6d2-cdde0774aeb0",
+              "name": "email",
+              "value": "={{ $('HashLimpieza').item.json.email }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        832,
+        304
+      ],
+      "id": "b0f2f699-e1c7-493c-938e-f86732f36558",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2fb16a80-f5ee-4ecd-9420-8b030d5e96ea",
+              "leftValue": "={{ $json['Elija una opción'] }}",
+              "rightValue": "=Registrarse",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -560,
+        704
+      ],
+      "id": "96b8c694-0c79-4f24-adf4-bf6d35b18999",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Apellidos",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Nombres",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Edad",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Correo",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Contraseña",
+              "fieldType": "password",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Celular",
+              "fieldType": "number",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "formTitle": "VitalGuardHome - Registro",
+          "buttonLabel": "Registrarse"
+        }
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        -176,
+        400
+      ],
+      "id": "077eee85-a4f2-42d6-8f9f-4f9bcc3ed3d0",
+      "name": "Registrarse",
+      "webhookId": "4b33468f-c0a7-4e1f-84da-c98830c2ff7d"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0e618e2-e1b0-4c5c-8ff9-00f85f28d29c",
+              "name": "email",
+              "value": "={{ $json.Correo }}",
+              "type": "string"
+            },
+            {
+              "id": "1cac2e22-c7e7-440f-939d-8fbadb1dbf1f",
+              "name": "password",
+              "value": "={{ $json['Contraseña'] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -32,
+        816
+      ],
+      "id": "89c79ce9-3d48-44ea-86ef-cf919818fad9",
+      "name": "ValoresInicioSesión"
+    },
+    {
+      "parameters": {
+        "formTitle": "VitalGuardHome",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Elija una opción",
+              "fieldType": "radio",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "=Iniciar Sesión"
+                  },
+                  {
+                    "option": "=Registrarse"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": " Aceptar",
+          "ignoreBots": true,
+          "useWorkflowTimezone": false
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        -752,
+        704
+      ],
+      "id": "20eec8ba-6ce6-4f9b-b0b5-dd249914ca43",
+      "name": "HomeScreen",
+      "webhookId": "8368bd3b-3cb6-432a-bb71-5c88b76b4780"
+    },
+    {
+      "parameters": {
+        "options": {
+          "formDescription": "Ese email ya se encuentra registrado, pruebe con otro..."
+        }
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        672,
+        480
+      ],
+      "id": "bfeff4cf-7b24-4da1-9ca7-ef29365a4ba1",
+      "name": "Form",
+      "webhookId": "119fe1f5-2ac6-4587-8f43-ebc6d0ec79a9"
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "list"
+        },
+        "returnAll": true,
+        "where": {
+          "values": [
+            {
+              "column": "email",
+              "value": "={{ $json.email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        272,
+        400
+      ],
+      "id": "adf20db7-1b03-4025-a75e-89bdd5eb3256",
+      "name": "CompararEmail",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\n// Obtenemos los datos entrantes con protección contra undefined/null\nconst incoming = $json || {};  // fallback si $json es undefined\n\nconst emailRaw = incoming.email || '';\nconst email = emailRaw.trim().toLowerCase();  // limpiamos y normalizamos\n\nconst password = incoming.password || '';\n\nif (!email) {\n  throw new Error(\"No se recibió email válido\");\n}\n\nif (!password) {\n  throw new Error(\"No se recibió contraseña\");\n}\n\n// Hasheamos la contraseña (tu lógica original)\nconst salt = crypto.randomBytes(16).toString('hex');\nconst hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');\n\nreturn [{\n  json: {\n    email: email,\n    password_hash: `${salt}:${hash}`,\n    submitted_at: incoming.submittedAt || new Date().toISOString(),\n    \n    // Campos útiles para debug (borra después si quieres)\n    debug: {\n      incoming_raw: incoming,\n      email_clean: email,\n      password_length: password.length  // solo longitud, no la contraseña real\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        400
+      ],
+      "id": "7a1b323c-a1ec-4278-826f-906b4e27fb1d",
+      "name": "HashLimpieza"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d3b6b368-3395-4fcc-bb8d-b4c5e47910cb",
+              "name": "apellidos",
+              "value": "={{ $json.Apellidos }}",
+              "type": "string"
+            },
+            {
+              "id": "73535534-1d91-41e5-96f3-bf18a213b339",
+              "name": "nombres",
+              "value": "={{ $json.Nombres }}",
+              "type": "string"
+            },
+            {
+              "id": "48bacbb5-8b31-4664-b512-8a7b7e36edc5",
+              "name": "edad",
+              "value": "={{ $json.Edad }}",
+              "type": "number"
+            },
+            {
+              "id": "c0e618e2-e1b0-4c5c-8ff9-00f85f28d29c",
+              "name": "email",
+              "value": "={{ $json.Correo }}",
+              "type": "string"
+            },
+            {
+              "id": "1cac2e22-c7e7-440f-939d-8fbadb1dbf1f",
+              "name": "password",
+              "value": "={{ $json['Contraseña'] }}",
+              "type": "string"
+            },
+            {
+              "id": "037070f1-894e-41af-b6b2-3c4f41876ebd",
+              "name": "celular",
+              "value": "={{ $json.Celular }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -32,
+        400
+      ],
+      "id": "58fbc75e-2a2f-4a01-ba36-542228795cf9",
+      "name": "ValoresRegistro"
+    },
+    {
+      "parameters": {
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Correo",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Contraseña",
+              "fieldType": "password",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "formTitle": "VitalGuardHome - Inicio de Sesión",
+          "buttonLabel": "Iniciar Sesión"
+        }
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        -192,
+        816
+      ],
+      "id": "6f2819ed-da39-4228-8218-c38d4d0cbc4b",
+      "name": "IniciarSesión",
+      "webhookId": "4b33468f-c0a7-4e1f-84da-c98830c2ff7d"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\n// Obtenemos los datos entrantes con protección contra undefined/null\nconst incoming = $json || {};  // fallback si $json es undefined\n\nconst emailRaw = incoming.email || '';\nconst email = emailRaw.trim().toLowerCase();  // limpiamos y normalizamos\n\nconst password = incoming.password || '';\n\nif (!email) {\n  throw new Error(\"No se recibió email válido\");\n}\n\nif (!password) {\n  throw new Error(\"No se recibió contraseña\");\n}\n\n// Hasheamos la contraseña (tu lógica original)\nconst salt = crypto.randomBytes(16).toString('hex');\nconst hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');\n\nreturn [{\n  json: {\n    email: email,\n    password_hash: `${salt}:${hash}`,\n    submitted_at: incoming.submittedAt || new Date().toISOString(),\n    \n    // Campos útiles para debug (borra después si quieres)\n    debug: {\n      incoming_raw: incoming,\n      email_clean: email,\n      password_length: password.length  // solo longitud, no la contraseña real\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        816
+      ],
+      "id": "98ea0ce8-d3c9-436c-a9b2-4a12aa3857b0",
+      "name": "HashLimpieza1"
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "list",
+          "cachedResultName": "usuarios"
+        },
+        "returnAll": true,
+        "where": {
+          "values": [
+            {
+              "column": "email",
+              "value": "={{ $json.email }}"
+            },
+            {
+              "column": "password_hash",
+              "value": "={{ $json.password_hash }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        336,
+        816
+      ],
+      "id": "63c61ef3-38dc-45ed-91e9-05e8248d4252",
+      "name": "CompararEmailPassword",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "35c2544d-16d9-41e1-a1bd-cbf62136d74b",
+              "leftValue": "={{ $('HashLimpieza1').item.json.email }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        592,
+        816
+      ],
+      "id": "eb124ff1-6675-45ca-863b-1684b87e85d4",
+      "name": "If2"
+    },
+    {
+      "parameters": {
+        "options": {
+          "formDescription": "Email o contraseña incorrecta..."
+        }
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        816,
+        912
+      ],
+      "id": "11027009-46ac-4a9b-80f0-39c17dc57530",
+      "name": "Form3",
+      "webhookId": "119fe1f5-2ac6-4587-8f43-ebc6d0ec79a9",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "list",
+          "cachedResultName": "usuarios"
+        },
+        "limit": 1,
+        "where": {
+          "values": [
+            {
+              "column": "email",
+              "value": "={{ $('HashLimpieza1').item.json.email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1024,
+        736
+      ],
+      "id": "386a32d2-c1b5-457c-85b5-d79860e5fb22",
+      "name": "LoginPostgres",
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "list",
+          "cachedResultName": "usuarios"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "apellidos": "={{ $('ValoresRegistro').item.json.apellidos }}",
+            "nombres": "={{ $('ValoresRegistro').item.json.nombres }}",
+            "email": "={{ $('ValoresRegistro').item.json.email }}",
+            "celular": "={{ $('ValoresRegistro').item.json.celular }}",
+            "password_hash": "={{ $('HashLimpieza').item.json.password_hash }}",
+            "edad": "={{ $('HashLimpieza').item.json.debug.incoming_raw.edad }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "password_hash",
+              "displayName": "password_hash",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nombres",
+              "displayName": "nombres",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "apellidos",
+              "displayName": "apellidos",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "edad",
+              "displayName": "edad",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "celular",
+              "displayName": "celular",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        672,
+        304
+      ],
+      "id": "f20dcda3-1d71-4501-9c53-145d198c50b7",
+      "name": "RegisterPostgres",
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9f68f161-e0f1-40c2-af1a-9c278ad5e828",
+              "name": "user_id",
+              "value": "={{ $('LoginPostgres').item.json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "ddb7b0f8-280b-44e2-8b61-d70ef9f7416e",
+              "name": "bpm",
+              "value": "={{ $json['Beats Per Minute'] }}",
+              "type": "number"
+            },
+            {
+              "id": "1fc7b353-6f31-4aa6-94d2-b7f6ec6b4e32",
+              "name": "spo2",
+              "value": "={{ $json.SpO2 }}",
+              "type": "number"
+            },
+            {
+              "id": "e99ea285-6cfd-48ff-b5f0-7fc8fbe9410d",
+              "name": "sistolica",
+              "value": "={{ $json['Presión Sistólica'] }}",
+              "type": "number"
+            },
+            {
+              "id": "3da65519-e952-4d85-b784-a7d9f321f370",
+              "name": "diastolica",
+              "value": "={{ $json['Presión Diastólica'] }}",
+              "type": "number"
+            },
+            {
+              "id": "98e0494f-30d1-43e6-a06e-408dba0c7529",
+              "name": "temp",
+              "value": "={{ $json.Temperatura }}",
+              "type": "number"
+            },
+            {
+              "id": "aa750612-ded2-4f10-8247-a7fb375a86d1",
+              "name": "notas",
+              "value": "={{ $json.Notas }}",
+              "type": "string"
+            },
+            {
+              "id": "9a04ff3b-1d06-4a96-9518-73571a680b8c",
+              "name": "timestamp",
+              "value": "={{ $json.submittedAt }}",
+              "type": "string"
+            },
+            {
+              "id": "bc738450-344c-490a-ab80-24c9d07e4fbe",
+              "name": "apellidos",
+              "value": "={{ $('LoginPostgres').item.json.apellidos }}",
+              "type": "string"
+            },
+            {
+              "id": "613b4686-1a63-4ac0-a049-6748fca32f85",
+              "name": "nombres",
+              "value": "={{ $('LoginPostgres').item.json.nombres }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1488,
+        736
+      ],
+      "id": "5155335a-ee3f-4d70-ae09-91a1cc28619f",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "mediciones",
+          "mode": "list",
+          "cachedResultName": "mediciones"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "bpm": "={{ $json.bpm }}",
+            "spo2": "={{ $json.spo2 }}",
+            "sistolica": "={{ $json.sistolica }}",
+            "diastolica": "={{ $json.diastolica }}",
+            "temp": "={{ $json.temp }}",
+            "notas": "={{ $json.notas }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "user_id": "={{ $json.user_id }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "bpm",
+              "displayName": "bpm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "spo2",
+              "displayName": "spo2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sistolica",
+              "displayName": "sistolica",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "diastolica",
+              "displayName": "diastolica",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "temp",
+              "displayName": "temp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notas",
+              "displayName": "notas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1696,
+        736
+      ],
+      "id": "d6124582-0e92-4d2f-bfa2-9f868cad9881",
+      "name": "Insert rows in a table",
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "c316b8de-8e40-4674-9e46-964b232f2f58",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -208,
+        -16
+      ],
+      "id": "a50da057-0eee-4dfc-abff-79ea235bccc0",
+      "name": "Webhook",
+      "webhookId": "c316b8de-8e40-4674-9e46-964b232f2f58"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        208,
+        -16
+      ],
+      "id": "f7936431-0d80-47a4-82a1-007e1bbeab3f",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://vitalvanguardhome-ixct.onrender.com/predict",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "=application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"age\": {{ $json.edad }},\n  \"heart_rate\": {{ $json.bpm }},\n  \"systolic_blood_pressure\": {{ $json.sistolica }},\n  \"oxygen_saturation\": {{ $json.spo2 }},\n  \"body_temperature\": {{ $json.temp }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2080,
+        736
+      ],
+      "id": "fe9b408a-66cd-4567-a60d-e2672e1d48d8",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1590fda1-e08f-429d-9574-b2a943554813",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "f9479c41-012e-43c9-af86-3b2b41f8ddc2",
+              "name": "user_id",
+              "value": "={{ $json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "10711c65-66d7-49c6-acd0-dc1cf004d425",
+              "name": "edad",
+              "value": "={{ $('LoginPostgres').item.json.edad }}",
+              "type": "number"
+            },
+            {
+              "id": "74512a68-f2f6-48ba-8f4b-c1686c61801a",
+              "name": "bpm",
+              "value": "={{ $json.bpm }}",
+              "type": "number"
+            },
+            {
+              "id": "4a081f60-ef93-4447-bb39-c12b0d839da4",
+              "name": "spo2",
+              "value": "={{ $json.spo2 }}",
+              "type": "number"
+            },
+            {
+              "id": "734eb2aa-e2d9-4081-ae69-e232ed3f6026",
+              "name": "sistolica",
+              "value": "={{ $json.sistolica }}",
+              "type": "number"
+            },
+            {
+              "id": "09e0a84f-dd0f-4f16-a81e-fdd85fcd139f",
+              "name": "diastolica",
+              "value": "={{ $json.diastolica }}",
+              "type": "number"
+            },
+            {
+              "id": "e9e3ff55-5396-41bc-a70f-0909daaecde8",
+              "name": "temp",
+              "value": "={{ $json.temp }}",
+              "type": "number"
+            },
+            {
+              "id": "dd604043-2a43-46a9-a464-d3b6a5516751",
+              "name": "timestamp",
+              "value": "={{ $json.timestamp }}",
+              "type": "string"
+            },
+            {
+              "id": "7269dd61-2f87-447b-8b04-064a1166ab69",
+              "name": "apellidos",
+              "value": "={{ $('LoginPostgres').item.json.apellidos }}",
+              "type": "string"
+            },
+            {
+              "id": "db93c4c8-073d-4e9e-be08-b606640971d5",
+              "name": "nombres",
+              "value": "={{ $('LoginPostgres').item.json.nombres }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1840,
+        736
+      ],
+      "id": "2a7f0849-3bbc-48ba-8c1c-287680b55d66",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2350fdbf-b0af-49ae-ba0c-a9de8054fb10",
+              "name": "apellidos",
+              "value": "={{ $('Edit Fields1').item.json.apellidos }}",
+              "type": "string"
+            },
+            {
+              "id": "961f47f6-a6a3-49f0-8d39-73fdb95fcb0e",
+              "name": "nombres",
+              "value": "={{ $('Edit Fields1').item.json.nombres }}",
+              "type": "string"
+            },
+            {
+              "id": "42d49351-4183-4711-997a-53d1ed7ab67d",
+              "name": "edad",
+              "value": "={{ $('Edit Fields1').item.json.edad }}",
+              "type": "number"
+            },
+            {
+              "id": "4b702269-5d87-475b-a4f1-a91a31a67a3c",
+              "name": "triage_level",
+              "value": "={{ $json.triage_level }}",
+              "type": "number"
+            },
+            {
+              "id": "784d6514-a602-4872-906a-e4311211a54d",
+              "name": "probabilities",
+              "value": "={{ $json.probabilities }}",
+              "type": "array"
+            },
+            {
+              "id": "c8315b17-4ddd-4867-9a26-6fd7e852ea58",
+              "name": "message",
+              "value": "={{ $json.message }}",
+              "type": "string"
+            },
+            {
+              "id": "0db29eda-d23f-4146-b5a9-7f03c64ae6f8",
+              "name": "bpm",
+              "value": "={{ $('Edit Fields').item.json.bpm }}",
+              "type": "number"
+            },
+            {
+              "id": "e8bc0337-6adf-4f0f-bd37-d243e8f51d3f",
+              "name": "spo2",
+              "value": "={{ $('Edit Fields').item.json.spo2 }}",
+              "type": "number"
+            },
+            {
+              "id": "cb7c6347-79b2-4655-892f-8dcce4adae3b",
+              "name": "sistolica",
+              "value": "={{ $('Edit Fields1').item.json.sistolica }}",
+              "type": "number"
+            },
+            {
+              "id": "bdbc4857-73bd-4752-98f9-2e7f19f40f11",
+              "name": "diastolica",
+              "value": "={{ $('Edit Fields1').item.json.diastolica }}",
+              "type": "number"
+            },
+            {
+              "id": "9a101f4d-62b3-4981-95f3-975d92428789",
+              "name": "temp",
+              "value": "={{ $('Edit Fields1').item.json.temp }}",
+              "type": "number"
+            },
+            {
+              "id": "76071410-87f7-4db5-a1be-b75e997f54e1",
+              "name": "timestamp",
+              "value": "={{ $('Edit Fields1').item.json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2256,
+        736
+      ],
+      "id": "bb745978-81e4-48b4-b513-317571ba367d",
+      "name": "Edit Fields3"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"paciente\": {\n      \"type\": \"string\",\n      \"description\": \"Texto simple y empático para el paciente\"\n    },\n    \"doctor\": {\n      \"type\": \"string\",\n      \"description\": \"Texto técnico para el doctor\"\n    },\n    \"alert_level\": {\n      \"type\": \"string\",\n      \"enum\": [\"bajo\", \"moderado\", \"alto\", \"critico\"]\n    },\n    \"emergency\": {\n      \"type\": \"boolean\"\n    },\n    \"emergency_reason\": {\n      \"type\": [\"string\", \"null\"]\n    }\n  },\n  \"required\": [\"paciente\", \"doctor\", \"alert_level\", \"emergency\"],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2768,
+        992
+      ],
+      "id": "ee6d241a-97ee-4379-8977-8358da0aa455",
+      "name": "Structured Output Parser",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Limpia el output del agente IA que viene envuelto en ```json ... ```\nlet raw = items[0].json.output || items[0].json.content || items[0].json.text || '';\n\nraw = raw.trim();\n\n// Quitar bloques markdown comunes\nraw = raw.replace(/^```json\\s*/i, '');   // ← corregido: agregado /i\nraw = raw.replace(/\\s*```$/i, '');       // ← corregido\nraw = raw.replace(/^```/i, '');          // por si es solo ```\nraw = raw.replace(/```$/i, '');\n\n// Quitar espacios o saltos extra\nraw = raw.trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  parsed = { \n    error: \"No se pudo parsear JSON del agente\",\n    raw_output: raw \n  };\n}\n\nreturn [{ json: parsed }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3008,
+        736
+      ],
+      "id": "fd7723b7-94e8-4692-92ff-8650b5e84a6e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "mediciones",
+          "mode": "list",
+          "cachedResultName": "mediciones"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "emergency": "={{ $json.emergency }}",
+            "id": "={{ $('Edit Fields1').item.json.id }}",
+            "respuesta_ia_paciente": "={{ $json.paciente }}",
+            "respuesta_ia_doctor": "={{ $json.doctor }}",
+            "alert_level_ia": "={{ $json.alert_level }}",
+            "triage_level_ml": "={{ $('Edit Fields3').item.json.triage_level }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "bpm",
+              "displayName": "bpm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "spo2",
+              "displayName": "spo2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sistolica",
+              "displayName": "sistolica",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "diastolica",
+              "displayName": "diastolica",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "temp",
+              "displayName": "temp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "notas",
+              "displayName": "notas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "respuesta_ia_paciente",
+              "displayName": "respuesta_ia_paciente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "respuesta_ia_doctor",
+              "displayName": "respuesta_ia_doctor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "emergency",
+              "displayName": "emergency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "triage_level_ml",
+              "displayName": "triage_level_ml",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "alert_level_ia",
+              "displayName": "alert_level_ia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3168,
+        736
+      ],
+      "id": "51aef826-88ca-491e-9eba-c68cfcca8c42",
+      "name": "Update rows in a table",
+      "credentials": {
+        "postgres": {
+          "id": "sPL5g53IJEOLE5dU",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1408,
+        -16
+      ],
+      "id": "d013dc40-3dc3-40d3-8353-811f969756fa",
+      "name": "Respond to Webhook2"
+    },
+    {
+      "parameters": {
+        "path": "25305f10-0c13-4463-b250-b84f7eeee21a",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        1056,
+        -16
+      ],
+      "id": "030216e6-1ab0-4174-9ea2-f7509cfca1bc",
+      "name": "Webhook1",
+      "webhookId": "25305f10-0c13-4463-b250-b84f7eeee21a"
+    },
+    {
+      "parameters": {
+        "html": "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Resultado de tu medición</title>\n  <style>\n    body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f8f9fa; color: #333; line-height: 1.5; }\n    .container { max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }\n    h1 { color: #d32f2f; text-align: center; margin-bottom: 10px; }\n    .alert-box { background: #ffebee; border-left: 6px solid #d32f2f; padding: 20px; margin: 20px 0; border-radius: 8px; }\n    .action { font-size: 1.3em; font-weight: bold; color: #c62828; margin: 20px 0; text-align: center; }\n    .signos { background: #f5f5f5; padding: 15px; border-radius: 8px; }\n    .signos p { margin: 8px 0; font-size: 1.1em; }\n    .footer { text-align: center; margin-top: 30px; color: #555; font-size: 0.9em; }\n    .btn { display: inline-block; background: #d32f2f; color: white; padding: 14px 28px; margin: 10px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 1.1em; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <h1>¡Atención urgente!</h1>\n    <p style=\"text-align:center; font-size:1.1em;\">Tu medición ha sido registrada</p>\n\n    <p style=\"white-space: pre-wrap;\">{{ $json.mensaje_paciente }}</p>\n\n    \n      <div class=\"alert-box\">\n        <strong>{{ $json.aviso_automatico }}</strong>\n      </div>\n    \n\n    <div class=\"action\">\n      {{ $json.texto_accion }}\n    </div>\n\n    <p>No esperes. Si estás solo, avisa a alguien cerca o llama YA.</p>\n\n    <div class=\"signos\">\n      <strong>Signos registrados ({{ $json.hora_medicion }}):</strong><br>\n      Pulso: {{ $json.pulso }} latidos/min<br>\n      Oxígeno: {{ $json.oxigeno }}% (verificar con otro dispositivo)<br>\n      Presión: {{ $json.sistole }} / {{ $json.diastole }} mmHg<br>\n      Temperatura: {{ $json.temperatura }} °C\n    </div>\n\n    <p style=\"text-align:center; margin-top:30px;\">\n      Estamos activando ayuda urgente.<br>\n      Mantente lo más tranquilo posible. ❤️\n    </p>\n\n    <div style=\"text-align:center; margin:30px 0;\">\n      <a href=\"tel:911\" class=\"btn\">Llamar al 911 ahora</a>\n      <a href=\"{{ $json.url_formulario || '/' }}\" class=\"btn\" style=\"background:#1976d2;\">Volver a medir</a>\n    </div>\n\n    <div class=\"footer\">\n      Powered by n8n\n    </div>\n  </div>\n</body>\n</html>"
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        1264,
+        -16
+      ],
+      "id": "fe5296a9-522c-47fa-8fcc-c0601bb7b3a4",
+      "name": "HTML1"
+    },
+    {
+      "parameters": {
+        "sendTo": "vitalvanguardhome@gmail.com",
+        "subject": "=Hola doctor Vital",
+        "message": "=-Paciente con id = {{ $('Update rows in a table').item.json.user_id }}\n-{{ $('Update rows in a table').item.json.respuesta_ia_doctor }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3792,
+        736
+      ],
+      "id": "1f6f3d3d-f956-4ef1-b444-5009a757e8af",
+      "name": "Send a message",
+      "webhookId": "d269fe09-43a9-47a3-a37f-0d8687022df8",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "oPh5kwerbwFaDMOQ",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "showText",
+        "responseText": "=<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Resultado de tu medición</title>\n  <link href=\"https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap\" rel=\"stylesheet\">\n  <style>\n    :root {\n      --color-tema: #1976d2; \n      --bg-alerta: #e3f2fd;\n      --texto-alerta: #0d47a1;\n      --bar-color: #1976d2;\n    }\n\n    .urgencia-alto { --color-tema: #d32f2f; --bg-alerta: #ffebee; --texto-alerta: #b71c1c; --bar-color: #ef5350; }\n    .urgencia-moderado { --color-tema: #ed6c02; --bg-alerta: #fff3e0; --texto-alerta: #e65100; --bar-color: #ff9800; }\n    .urgencia-bajo { --color-tema: #2e7d32; --bg-alerta: #e8f5e9; --texto-alerta: #1b5e20; --bar-color: #4caf50; }\n\n    body { \n      font-family: 'Nunito', 'Segoe UI', Arial, sans-serif; \n      margin: 0; \n      padding: 20px; \n      background: #f0f4f8; /* Un fondo un poco más suave */\n      color: #334155; \n      line-height: 1.6; \n      display: flex;\n      justify-content: center;\n    }\n\n    .container { \n      max-width: 600px; \n      width: 100%;\n      background: white; \n      padding: 35px 30px; \n      border-radius: 16px; \n      box-shadow: 0 10px 30px rgba(0,0,0,0.06); /* Sombra más premium */\n      border-top: 8px solid var(--color-tema);\n    }\n\n    h1 { color: var(--color-tema); text-align: center; margin-top: 0; margin-bottom: 5px; font-weight: 800;}\n    .subtitulo { text-align: center; font-size: 1.1em; color: #64748b; margin-bottom: 25px; }\n    \n    .mensaje-principal { \n      font-size: 1.15em; text-align: center; margin-bottom: 25px; color: #1e293b;\n    }\n\n    .alert-box { \n      background: var(--bg-alerta); border-left: 6px solid var(--color-tema); \n      padding: 16px 20px; margin: 20px 0; border-radius: 0 8px 8px 0; color: var(--texto-alerta);\n      font-weight: 600;\n    }\n    .alert-box:empty { display: none; }\n    \n    .action { font-size: 1.25em; font-weight: 800; color: var(--color-tema); margin: 25px 0; text-align: center; }\n\n    .signos { background: #f8fafc; padding: 25px; border-radius: 16px; border: 1px solid #e2e8f0; }\n    .signos h3 { margin: 0 0 20px 0; font-size: 1.15em; color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; text-align: center;}\n    \n    .grid-signos { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }\n\n    .signo-item { background: #ffffff; padding: 18px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.03); text-align: center; border: 1px solid #f1f5f9;}\n    .signo-valor { font-weight: 800; color: #0f172a; display: block; font-size: 1.5em; margin: 8px 0;}\n    .signo-label { color: #64748b; font-size: 0.9em; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700;}\n\n    /* ESTILOS PARA LOS GRÁFICOS DE BARRA */\n    .grafico-barra-bg {\n      width: 100%; height: 8px; background: #e2e8f0; border-radius: 8px; margin-top: 12px; overflow: hidden;\n    }\n    .grafico-barra-fill {\n      height: 100%; background: var(--bar-color); border-radius: 8px; transition: width 1s ease-in-out;\n      max-width: 100%; /* Evita que la barra se salga si el valor es muy alto */\n    }\n\n    .botones-container { display: flex; flex-direction: column; gap: 15px; margin-top: 35px; }\n    .btn { display: block; text-align: center; padding: 15px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 1.1em; transition: all 0.2s; }\n    .btn:hover { opacity: 0.9; transform: translateY(-2px); }\n    .btn-primary { background: var(--color-tema); color: white; box-shadow: 0 4px 12px rgba(0,0,0,0.15);}\n    .btn-secondary { background: #e2e8f0; color: #334155; }\n    \n    .urgencia-bajo .btn-911, .urgencia-moderado .btn-911 { display: none; }\n    .footer { text-align: center; margin-top: 30px; color: #94a3b8; font-size: 0.85em; }\n    \n    /* Responsividad para móviles muy pequeños */\n    @media (max-width: 400px) { .grid-signos { grid-template-columns: 1fr; } }\n    @media (min-width: 480px) { .botones-container { flex-direction: row; justify-content: center; } .btn { min-width: 200px; } }\n  </style>\n</head>\n<body>\n  <div class=\"container urgencia-{{ $json.nivel_urgencia }}\">\n    \n    <h1>{{ $json.es_emergencia ? '¡Atención Urgente!' : 'Resultados de tu Medición' }}</h1>\n    <p class=\"subtitulo\">Registro completado con éxito</p>\n\n    <div class=\"mensaje-principal\">\n      <strong>{{ $json.mensaje_paciente }}</strong>\n    </div>\n\n    <div class=\"alert-box\">\n      <strong>{{ $json.aviso_automatico }}</strong>\n    </div>\n\n    <div class=\"action\">\n      {{ $json.texto_accion }}\n    </div>\n\n    <div class=\"signos\">\n      <h3>Signos registrados (<span id=\"fecha-medicion\">{{ $json.hora_medicion }}</span>)</h3>\n      <div class=\"grid-signos\">\n        \n        <div class=\"signo-item\">\n          <span class=\"signo-label\">🫀 Pulso</span>\n          <span class=\"signo-valor\">{{ $json.pulso }} <span style=\"font-size:0.6em; font-weight:600; color:#64748b;\">bpm</span></span>\n          <div class=\"grafico-barra-bg\">\n            <div class=\"grafico-barra-fill\" style=\"width: calc({{ $json.pulso }} / 160 * 100%);\"></div>\n          </div>\n        </div>\n        \n        <div class=\"signo-item\">\n          <span class=\"signo-label\">💨 Oxígeno</span>\n          <span class=\"signo-valor\">{{ $json.oxigeno }}<span style=\"font-size:0.6em; font-weight:600; color:#64748b;\">%</span></span>\n          <div class=\"grafico-barra-bg\">\n            <div class=\"grafico-barra-fill\" style=\"width: {{ $json.oxigeno }}%;\"></div>\n          </div>\n        </div>\n        \n        <div class=\"signo-item\">\n          <span class=\"signo-label\">🩸 Presión</span>\n          <span class=\"signo-valor\">{{ $json.sistole }}/{{ $json.diastole }}</span>\n        </div>\n        \n        <div class=\"signo-item\">\n          <span class=\"signo-label\">🌡️ Temp.</span>\n          <span class=\"signo-valor\">{{ $json.temperatura }} <span style=\"font-size:0.6em; font-weight:600; color:#64748b;\">°C</span></span>\n        </div>\n\n      </div>\n    </div>\n\n    <div class=\"botones-container\">\n      <a href=\"tel:911\" class=\"btn btn-primary btn-911\">Llamar al 911 ahora</a>\n      <a href=\"{{ $json.url_formulario || '/' }}\" class=\"btn btn-secondary\">Volver a medir</a>\n    </div>\n\n    <div class=\"footer\">\n      Procesado de forma segura por n8n\n    </div>\n  </div>\n\n  <script>\n    document.addEventListener(\"DOMContentLoaded\", function() {\n      const dateElement = document.getElementById(\"fecha-medicion\");\n      const rawDate = dateElement.innerText;\n      \n      const dateObj = new Date(rawDate);\n      // Validamos usando getTime() para mayor compatibilidad\n      if(!isNaN(dateObj.getTime())) {\n        const options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit' };\n        dateElement.innerText = dateObj.toLocaleDateString('es-ES', options);\n      }\n    });\n  </script>\n</body>\n</html>"
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        3488,
+        736
+      ],
+      "id": "8600992a-a89c-44b6-b245-e822f992d417",
+      "name": "Form2",
+      "webhookId": "66984736-b73e-484b-97df-d077f9cbd669"
+    },
+    {
+      "parameters": {
+        "content": "## INICIO SESIÓN",
+        "height": 416,
+        "width": 1360
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -208,
+        704
+      ],
+      "typeVersion": 1,
+      "id": "1d7d2197-eda6-4f12-aed6-0fb32fb59538",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## INICIO",
+        "height": 336,
+        "width": 528
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -896,
+        560
+      ],
+      "typeVersion": 1,
+      "id": "7ab48e06-c322-458e-8d0f-0baf815cf103",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## REGISTRO",
+        "height": 336,
+        "width": 1216
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -208,
+        288
+      ],
+      "typeVersion": 1,
+      "id": "e600f8d9-28f4-4663-8fe4-3d7633378bfb",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## REGISTRO DATOS BIOMÉDICOS",
+        "height": 272,
+        "width": 752
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1216,
+        672
+      ],
+      "typeVersion": 1,
+      "id": "7f40ba57-9715-475f-8048-755a446a308e",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Beats Per Minute",
+              "fieldType": "number",
+              "placeholder": "Ej: 72 (N 60-100  / At 50-59 o 101-120 / Al <50 o >120)"
+            },
+            {
+              "fieldLabel": "SpO2",
+              "fieldType": "number",
+              "placeholder": "Ej: 98 (N 95-100 / At 90-94 / Al <90)",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Presión Sistólica",
+              "fieldType": "number",
+              "placeholder": "Ej: 120 (N <120 / At 120-129 o 90-110 / Al ≥130 o <90)",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Presión Diastólica",
+              "fieldType": "number",
+              "placeholder": "Ej: 80 (N <80 / At 80-89 o 60-79 / Al ≥90 o <60)",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Temperatura",
+              "fieldType": "number",
+              "placeholder": "Ej: 36.6 (N 36.5-37.3 / At 35-36.4 o 37.4-38 / Al <35 o >38)",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Notas"
+            }
+          ]
+        },
+        "options": {
+          "formTitle": "Ingrese sus medidas Biomédicas"
+        }
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1280,
+        736
+      ],
+      "id": "0f91a281-2ab8-4808-a3b5-bec521f1d7d8",
+      "name": "Registro Medidas Biomédicas",
+      "webhookId": "5df1e19d-e049-4d1a-b260-5b544bcd4525"
+    },
+    {
+      "parameters": {
+        "content": "## MODELO RF EN RENDER",
+        "height": 272,
+        "width": 352
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2032,
+        672
+      ],
+      "typeVersion": 1,
+      "id": "4e7b108e-4da5-4b1b-9ae5-0afafce007c1",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## AGENTE IA",
+        "height": 528,
+        "width": 496
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2416,
+        672
+      ],
+      "typeVersion": 1,
+      "id": "583d7eb2-51eb-463e-b668-d485061f4e22",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "## RESPUESTA CON PREDICT Y GEMINI",
+        "height": 256,
+        "width": 640
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2976,
+        672
+      ],
+      "typeVersion": 1,
+      "id": "1bd69fda-63b6-4e1e-9c37-87aa4f3fc483",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "48d30fa8-9343-432f-9251-41c60bc35a1c",
+              "name": "mensaje_paciente",
+              "value": "={{ $json.respuesta_ia_paciente }}",
+              "type": "string"
+            },
+            {
+              "id": "130209e2-c5f0-4456-8914-abeac0074b6d",
+              "name": "nivel_urgencia",
+              "value": "={{ $json.alert_level_ia }}",
+              "type": "string"
+            },
+            {
+              "id": "f212cf7a-25e6-4c45-9226-912175ae8fc0",
+              "name": "es_emergencia",
+              "value": "={{ $json.emergency }}",
+              "type": "boolean"
+            },
+            {
+              "id": "1948fada-fdec-4f98-9c94-9d6f4190e0b9",
+              "name": "texto_accion",
+              "value": "={{ $json.emergency ? '🚨 Llama al 911 YA o pide ayuda inmediata a quien esté cerca' : ($json.alert_level_ia === 'moderado' ? '⚠️ Consulta médico pronto' : '✅ Todo parece estar bien por ahora') }}",
+              "type": "string"
+            },
+            {
+              "id": "c053d2d8-b6d1-4031-aa93-2c398a60df84",
+              "name": "aviso_automatico",
+              "value": "={{ $json.emergency ? 'El sistema ya envió una alerta automática a emergencias / a tu médico de contacto.' : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fce37807-4f4e-400f-8c78-10b8bc51d154",
+              "name": "pulso",
+              "value": "={{ $('Edit Fields3').item.json.bpm }}",
+              "type": "number"
+            },
+            {
+              "id": "209b4127-35a7-46b6-8c12-7aa5c05786b4",
+              "name": "oxigeno",
+              "value": "={{ $json.spo2 }}",
+              "type": "number"
+            },
+            {
+              "id": "3422c6f4-16fd-4f26-8618-812f2abe4c31",
+              "name": "sistole",
+              "value": "={{ $json.sistolica }}",
+              "type": "number"
+            },
+            {
+              "id": "7bb20c51-3683-44fb-9546-a8c8937468b0",
+              "name": "diastole",
+              "value": "={{ $json.diastolica }}",
+              "type": "number"
+            },
+            {
+              "id": "1ba7eaa9-37f7-4d19-ac7a-bb13132c3de8",
+              "name": "temperatura",
+              "value": "={{ $('Edit Fields3').item.json.temp }}",
+              "type": "number"
+            },
+            {
+              "id": "5d1523ea-7370-4219-9bfe-b2ac787f1efc",
+              "name": "hora_medicion",
+              "value": "={{ $('Edit Fields3').item.json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3344,
+        736
+      ],
+      "id": "e0a42d77-ea30-4ec6-b469-a2ca14da2ba0",
+      "name": "Edit Fields4"
+    },
+    {
+      "parameters": {
+        "content": "## MENSAJE ENVIADO A DOCTOR",
+        "height": 256,
+        "width": 416
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        3648,
+        672
+      ],
+      "typeVersion": 1,
+      "id": "0ee2ee68-8695-4ac6-a12c-19d600f79b9c",
+      "name": "Sticky Note7"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "RegisterPostgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Registrarse",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IniciarSesión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrarse": {
+      "main": [
+        [
+          {
+            "node": "ValoresRegistro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ValoresInicioSesión": {
+      "main": [
+        [
+          {
+            "node": "HashLimpieza1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HomeScreen": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CompararEmail": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HashLimpieza": {
+      "main": [
+        [
+          {
+            "node": "CompararEmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ValoresRegistro": {
+      "main": [
+        [
+          {
+            "node": "HashLimpieza",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IniciarSesión": {
+      "main": [
+        [
+          {
+            "node": "ValoresInicioSesión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HashLimpieza1": {
+      "main": [
+        [
+          {
+            "node": "CompararEmailPassword",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CompararEmailPassword": {
+      "main": [
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "LoginPostgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form3": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoginPostgres": {
+      "main": [
+        [
+          {
+            "node": "Registro Medidas Biomédicas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RegisterPostgres": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Insert rows in a table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert rows in a table": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields3": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Update rows in a table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update rows in a table": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook1": {
+      "main": [
+        [
+          {
+            "node": "HTML1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form2": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "IniciarSesión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registro Medidas Biomédicas": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields4": {
+      "main": [
+        [
+          {
+            "node": "Form2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "1bc3c5a3-6a1a-4225-99d9-ab5b6fd94431",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ec38c918ff59176225ca890b997fa5edae47e3b48b5d15c8f4efd196ccb6467c"
+  },
+  "id": "6682nTV6NUMkNewh",
+  "tags": []
+}
